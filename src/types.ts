@@ -25,6 +25,9 @@ export interface PluginConfig {
     // 固定模式下大纲与正文的间距（px）
     tocGap: number;
     adaptiveHeight: boolean;
+    // 收起态的悬浮大纲会与思源右侧的「动态滚动指示条」(.protyle-scroll) 重叠，
+    // 开启后在大纲停靠右侧时隐藏该指示条（Issue #55）
+    hideNativeScrollbar: boolean;
     overlayMode?: boolean;
     smoothScroll?: boolean;
     toolbarConfig: ToolbarAction[];
@@ -301,6 +304,10 @@ export const DEFAULT_CONFIG: PluginConfig = {
     tocEdgeMargin: 14,
     tocGap: 10,
     adaptiveHeight: true,
+    // 默认开启：收起态大纲与思源右侧动态滚动指示条重叠（▲/▼ 与滑块被大纲竖条压住），
+    // 属明显的视觉缺陷；开启后停靠右侧时隐藏该指示条，切到左侧/关闭开关即恢复。
+    // 注意：指示条为绝对定位且容器 pointer-events:none，隐藏不会引起布局位移或丧失滚动能力。
+    hideNativeScrollbar: true,
     overlayMode: false,
     smoothScroll: true,
     toolbarConfig: ["scrollToTop", "scrollToBottom", "refreshDoc"],

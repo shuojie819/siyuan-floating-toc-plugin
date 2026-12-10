@@ -2,7 +2,7 @@
   import { onMount, onDestroy, afterUpdate } from "svelte";
   import { getDocOutline, flattenOutline, checkBlockFold } from "./api";
   import { handleHeadingClick } from "./utils/scrollOrNavigate";
-  import { calculateTocPosition, computeLeftDockPadding, isBazaarPanelShown, computeTocZIndex, findScrollableElement, computeBazaarInlineStyle, resolveBazaarScrollContainer, scrollItemWithinOwnScroller, computeRelativeOffset, scrollScrollerToOffset } from "./utils/domUtils";
+  import { calculateTocPosition, computeLeftDockPadding, isBazaarPanelShown, computeTocZIndex, findScrollableElement, computeBazaarInlineStyle, resolveBazaarScrollContainer, scrollItemWithinOwnScroller, computeRelativeOffset, scrollScrollerToOffset, shouldHideNativeScrollbar, syncNativeScrollbarHiddenClass } from "./utils/domUtils";
   import { bazaarSessionState, applyPinPersistence } from "./modules/protyleManager";
   import type { Heading, IProtyle } from "./types";
 
@@ -12,6 +12,9 @@
   export let dockSide: 'left' | 'right' = 'right';
   export let followFocus: boolean = true;
   export let adaptiveHeight: boolean = false;
+  // Issue #55：停靠右侧时隐藏思源原生「动态滚动指示条」(.protyle-scroll)，
+  // 避免收起态的大纲竖条压住指示条的 ▲/▼ 与滑块。默认开启，可在设置页关闭。
+  export let hideNativeScrollbar: boolean = true;
   export let miniTocWidth: number = 32;
   // 悬浮大纲的显示层级（z-index），可通过设置页配置
   export let tocZIndex: number = 20;
@@ -63,6 +66,16 @@
 
   // Derived state
   $: isExpanded = isPinned || isHovering || isResizing;
+
+  // Issue #55：同步「隐藏思源原生滚动指示条」的宿主类名。
+  // 判定与副作用都是纯函数（见 utils/domUtils），此语句只负责在依赖变化时驱动它们：
+  //   - 停靠右侧 + 大纲可见 + 开关开启 → 加类（CSS 隐藏 .protyle-scroll）；
+  //   - 切到左侧 / 大纲隐藏 / 关闭开关 → 移除类，恢复思源默认显示。
+  // 组件销毁时还会在 onDestroy 里强制移除，避免用户滚动条永久消失。
+  $: syncNativeScrollbarHiddenClass(
+      targetElement,
+      shouldHideNativeScrollbar({ dockSide, enabled: hideNativeScrollbar, visible })
+  );
 
   // 展开时立即同步滚动位置到当前活动标题（无动画）
   // ⚠️ 禁止使用「滚动到可视区」的原生 API（它会连带滚动目标的所有可滚动祖先）：
@@ -422,6 +435,10 @@
   });
   
   onDestroy(() => {
+      // Issue #55 回归防线：组件销毁（关闭文档/切文档/卸载插件）时必须移除宿主上的
+      // 隐藏类，否则该 `.protyle` 元素会永久失去思源原生的动态滚动指示条。
+      syncNativeScrollbarHiddenClass(targetElement, false);
+
       window.removeEventListener('resize', updatePosition);
       removeGlobalCheck();
       if (resizeObserver) resizeObserver.disconnect();
@@ -1845,5 +1862,21 @@
      仅「切换侧栏 Switch Side」在集市 inline 态下由 CSS 锚定在面板右侧、dockSide 不生效，故单独隐藏。 */
   .floating-toc.bazaar .dock-side-btn {
     display: none;
+  }
+
+  /* Issue #55：收起态悬浮大纲与思源右侧「动态滚动指示条」重叠（▲/▼ 与滑块被大纲竖条压住）。
+     由 JS 在「停靠右侧 + 大纲可见 + 开关开启」时给宿主 .protyle 加上 .siyuan-floating-toc-hide-scrollbar，
+     作用域严格限定在该类之下：只影响当前文档，不影响其它文档/其它用户/其它插件。
+     ⚠️ 禁止写成全局 `.protyle-scroll { ... }`。
+
+     ⚠️⚠️ 必须用 visibility: hidden，**绝不可改成 display: none**（改了会打断工具栏 ↑/↓）：
+       - 本组件的 scrollToTop / scrollToBottom 会先尝试 `.protyle-scroll__up` / `.protyle-scroll__down`
+         的**原生 .click()**（思源自带的上/下翻页 + 懒加载触发），其守卫是 `offsetParent !== null`；
+       - `display: none` 会让 `offsetParent` 变为 null → 原生点击路径被整个跳过，
+         scrollToBottom 又没有 `data-eof === '2'` 之外的兜底，长文档上「点 ↓ 没反应」；
+       - `visibility: hidden` 的元素 `offsetParent` **仍非 null** → 原生点击路径完整保留，
+         且视觉上一样完全隐藏；该元素绝对定位（right:12px、不参与文档流），不占位、不引起布局位移。 */
+  :global(.siyuan-floating-toc-hide-scrollbar .protyle-scroll) {
+    visibility: hidden;
   }
 </style>

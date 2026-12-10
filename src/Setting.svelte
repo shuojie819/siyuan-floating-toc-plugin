@@ -63,6 +63,7 @@
                 dockSide: config.dockSide,
                 followFocus: config.followFocus,
                 adaptiveHeight: config.adaptiveHeight,
+                hideNativeScrollbar: config.hideNativeScrollbar !== false,
                 overlayMode: config.overlayMode,
                 smoothScroll: config.smoothScroll,
                 miniTocWidth: config.miniTocWidth,
@@ -156,6 +157,14 @@
                 description={plugin.i18n.adaptiveHeightDesc}
                 value={config.adaptiveHeight}
                 on:change={(e) => handleSettingChange('adaptiveHeight', e.detail)}
+            />
+
+            <SettingItem 
+                type="checkbox" 
+                title={plugin.i18n.hideNativeScrollbar || '隐藏思源原生滚动指示条'} 
+                description={plugin.i18n.hideNativeScrollbarDesc || '避免大纲与右侧动态滚动指示条重叠；关闭后恢复思源默认显示。'}
+                value={config.hideNativeScrollbar !== false}
+                on:change={(e) => handleSettingChange('hideNativeScrollbar', e.detail)}
             />
 
             <SettingItem 
