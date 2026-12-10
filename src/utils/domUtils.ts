@@ -1149,3 +1149,75 @@ export function scrollItemWithinOwnScroller(
     if (Math.abs(target - (scroller.scrollTop || 0)) < 0.5) return true;
     return scrollScrollerToOffset(scroller, target, behavior);
 }
+
+// ============================================
+// Issue #55：隐藏思源原生「动态滚动指示条」
+// ============================================
+
+/**
+ * 隐藏思源原生滚动指示条时，加在**宿主**（`.protyle`）上的标记类名。
+ *
+ * 之所以加在宿主上而不是直接改 `.protyle-scroll` 的 inline style：
+ *   - 不侵入思源自身的 DOM 状态（思源重绘/复用时不会残留脏 style）；
+ *   - 组件的 `<style>` 用 `.siyuan-floating-toc-hide-scrollbar .protyle-scroll` 作用域，
+ *     绝不会影响其它文档、其它插件或未启用本功能的用户。
+ */
+export const HIDE_SCROLLBAR_CLASS = 'siyuan-floating-toc-hide-scrollbar';
+
+/**
+ * {@link shouldHideNativeScrollbar} 的入参。
+ */
+export interface HideNativeScrollbarParams {
+    /** 大纲当前停靠的一侧 */
+    dockSide: 'left' | 'right';
+    /** 用户设置项 `hideNativeScrollbar` 是否开启 */
+    enabled: boolean;
+    /** 悬浮大纲当前是否可见（`visible`） */
+    visible: boolean;
+}
+
+/**
+ * 是否应隐藏思源原生动态滚动指示条（`.protyle-scroll`）。
+ *
+ * 仅在「TOC 可见 + 停靠右侧 + 开关开启」三个条件**同时**成立时为 `true`：
+ *   - 停靠左侧时，指示条（位于编辑器右侧）与大纲完全没有重叠，隐藏它只会让用户
+ *     白白失去一个原生能力，故不隐藏；
+ *   - 大纲被隐藏（`visible === false`）时没有遮挡问题，同样不隐藏；
+ *   - 开关关闭时严格遵循用户意愿，恢复思源默认显示。
+ *
+ * 该判定为纯函数，便于单测覆盖完整真值表与变异校验。
+ *
+ * @param p dock 侧、开关、可见性
+ * @returns 是否应给宿主加隐藏类
+ */
+export function shouldHideNativeScrollbar(p: HideNativeScrollbarParams): boolean {
+    if (!p.enabled) return false;
+    if (!p.visible) return false;
+    return p.dockSide === 'right';
+}
+
+/**
+ * 依据判定结果给宿主加/移除隐藏类名（幂等）。
+ *
+ * 「幂等」很重要：组件中该调用位于 reactive 语句里，每次状态变化都会执行，
+ * 若每次都盲目 `classList.add` 会制造无谓的 DOM 变更；返回 `false` 表示**没有变化**。
+ *
+ * @param host       宿主元素（通常为 `.protyle`），可为 null/undefined（此时安全返回 false）
+ * @param shouldHide 是否应隐藏
+ * @returns 是否真的发生了类名变化
+ */
+export function syncNativeScrollbarHiddenClass(
+    host: HTMLElement | null | undefined,
+    shouldHide: boolean
+): boolean {
+    if (!host || !host.classList) return false;
+    const hasClass = host.classList.contains(HIDE_SCROLLBAR_CLASS);
+    if (hasClass === shouldHide) return false;
+
+    if (shouldHide) {
+        host.classList.add(HIDE_SCROLLBAR_CLASS);
+    } else {
+        host.classList.remove(HIDE_SCROLLBAR_CLASS);
+    }
+    return true;
+}

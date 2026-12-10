@@ -9,6 +9,8 @@
   "followFocusDesc": "开启后，进入聚焦模式时大纲只显示聚焦区域的标题；关闭后显示全文大纲并高亮聚焦区域。",
   "adaptiveHeight": "自适应高度",
   "adaptiveHeightDesc": "开启后，大纲容器高度将根据内容自动调整，不再强制占满可用高度。",
+  "hideNativeScrollbar": "隐藏思源原生滚动指示条（悬浮大纲停靠右侧时）",
+  "hideNativeScrollbarDesc": "避免大纲与右侧动态滚动指示条重叠；关闭后恢复思源默认显示。",
   "miniTocWidth": "Mini大纲宽度",
   "miniTocWidthDesc": "折叠状态下的大纲条宽度（像素）",
   "tocGap": "大纲与正文间距",

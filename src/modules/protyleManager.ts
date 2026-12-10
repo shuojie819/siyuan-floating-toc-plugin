@@ -569,6 +569,8 @@ export class ProtyleManager {
         const dockSide = (config.dockSide === "left" || config.dockSide === "right") ? config.dockSide : "right";
         const followFocus = config.followFocus !== false;
         const adaptiveHeight = config.adaptiveHeight === true;
+        // Issue #55：默认隐藏思源原生动态滚动指示条（缺省视为开启，仅显式 false 才关闭）
+        const hideNativeScrollbar = config.hideNativeScrollbar !== false;
         const miniTocWidth = config.miniTocWidth || 32;
         const toolbarConfig = config.toolbarConfig || ["scrollToTop", "scrollToBottom", "refreshDoc"];
 
@@ -581,6 +583,7 @@ export class ProtyleManager {
                 dockSide: dockSide,
                 followFocus: followFocus,
                 adaptiveHeight: adaptiveHeight,
+                hideNativeScrollbar: hideNativeScrollbar,
                 overlayMode: config.overlayMode === true,
                 smoothScroll: config.smoothScroll !== false,
                 miniTocWidth: miniTocWidth,

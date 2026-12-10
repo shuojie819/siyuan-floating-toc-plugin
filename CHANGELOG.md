@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.36] - 2026-12-11
+
+### Added
+- **新增选项「隐藏思源原生滚动指示条（悬浮大纲停靠右侧时）」（#55），默认开启**
+
+  当悬浮大纲**停靠在右侧**时，隐藏思源右缘那条动态滚动指示条（`.protyle-scroll`，即带 ▲/▼ 箭头与进度滑块、加载块时会转圈的元素），避免它与收起态的大纲重叠。
+
+  - 实现方式是**给宿主 `.protyle` 加一个插件自有类 + 作用域 CSS**，用 **`visibility: hidden`** 而不是 `display: none`：
+    - `display: none` 会让元素的 `offsetParent` 变为 null，从而跳过工具栏 ↑/↓ 对 `.protyle-scroll__up/__down` 的原生点击路径 —— 在**未加载完的长文档**上，「↓ 回到底部」可能因此失效；
+    - `visibility: hidden` 视觉上同样完全隐藏（该元素绝对定位、不占位、无布局位移），但保留 `offsetParent`，**原生点击与懒加载触发完好**。
+  - **恢复路径**：切到左侧停靠 / 关闭该选项 / 关闭文档 / 卸载插件，标记类都会被移除，指示条恢复正常显示。
+  - 可在「设置 → 大纲功能」中关闭该选项，恢复思源默认显示。
+
+### Tests
+- 新增 `src/__tests__/hideNativeScrollbar.spec.ts`（**22 例**）：判定真值表 8、class 同步（幂等/移除/null）6、DOM 作用域 3、静态断言 4。其中包含一条**反向断言**：该规则**严禁**使用 `display: none` —— 防止后来者不明就里改回，从而打断 ↑/↓ 的原生点击路径。
+- **变异校验 4 项**：忽略 `dockSide` → 红 2；只加不移除 → 红 4；删掉 `onDestroy` 的恢复调用 → 红 1；改回 `display: none` → 红 2。
+
+### Notes
+- **测试：267 passed / 26 files，0 failed**（上一版 245 / 25）。上一版的 **25 个 spec 逐字节未改动**。
+- 构建干净、无 Sass 弃用警告；`tsc --noEmit` 仍为同样 15 条既有错误，**本次新增 0 条**。
+- 产物核验：`dist/index.css` 中该规则为 `.siyuan-floating-toc-hide-scrollbar .protyle-scroll{visibility:hidden}`，全文**不存在** `protyle-scroll{display:none}` 形态。
+- `package.zip` 内含 `plugin.json` 版本 = **0.1.36**。
+
 ## [0.1.35] - 2026-09-25
 
 ### Fixed
