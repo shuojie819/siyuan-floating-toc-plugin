@@ -2,9 +2,10 @@
   import { onMount, onDestroy, afterUpdate } from "svelte";
   import { getDocOutline, flattenOutline, checkBlockFold } from "./api";
   import { handleHeadingClick } from "./utils/scrollOrNavigate";
-  import { calculateTocPosition, computeLeftDockPadding, isBazaarPanelShown, computeTocZIndex, findScrollableElement, computeBazaarInlineStyle, resolveBazaarScrollContainer, scrollItemWithinOwnScroller, computeRelativeOffset, scrollScrollerToOffset, shouldHideNativeScrollbar, syncNativeScrollbarHiddenClass } from "./utils/domUtils";
+  import { calculateTocPosition, computeLeftDockPadding, isBazaarPanelShown, computeTocZIndex, findScrollableElement, computeBazaarInlineStyle, resolveBazaarScrollContainer, scrollItemWithinOwnScroller, computeRelativeOffset, scrollScrollerToOffset, shouldHideNativeScrollbar, syncNativeScrollbarHiddenClass, isInsideHoverZone, toHoverRect, HOVER_BUFFER } from "./utils/domUtils";
   import { bazaarSessionState, applyPinPersistence } from "./modules/protyleManager";
   import type { Heading, IProtyle } from "./types";
+  import type { HoverRect } from "./utils/domUtils";
 
   export let plugin: any;
   // This is the DOM element of the protyle instance this TOC belongs to
@@ -54,6 +55,10 @@
   let isPinned = false;
   // let dockSide is now a prop
   let isHovering = false;
+  // Issue #54：hover 进入瞬间的面板矩形快照。收起/展开两态矩形并不重合
+  // （容器高度 152 → 138、宽度 miniTocWidth → tocWidth），离场判定必须同时认「当初进入时的矩形」，
+  // 否则两态之间的互斥带会让 mouseenter/mouseleave 反复触发（闪烁）。收起时清空，不留死区。
+  let hoverAnchor: HoverRect | null = null;
   let pinnedStyle = "";
   let resizeObserver: ResizeObserver | null = null;
   let appliedPadding = false;
@@ -717,18 +722,42 @@
   };
   
   // Handlers for hover expansion
+  // Issue #54：mouseenter 绑在 .collapsed-strip、mouseleave 绑在整个容器，两个基准不同；
+  // 加上收起态（工具栏 4 行竖排 + strip 60px padding-top → 容器高 152）与展开态（工具栏 1 行横排 → 138）
+  // 矩形不重合，两态之间出现「互斥带」：鼠标落在带内 → 展开使矩形变矮 → 立刻 mouseleave → 收起 →
+  // 矩形恢复 → 又 mouseenter → 无限循环（疯狂闪烁）。修复分两步：
+  //   1. 进入时快照容器矩形（hoverAnchor），作为「鼠标确实在面板上」的凭证；
+  //   2. 离场判定统一走纯函数 isInsideHoverZone(anchor ∪ 当前矩形，各自外扩 HOVER_BUFFER)。
+  // 真正收起时三处状态一起清理（isHovering / hoverAnchor / 全局 mousemove 监听）。
+  const collapseHover = () => {
+      isHovering = false;
+      hoverAnchor = null;
+      removeGlobalCheck();
+  };
+
   const onMouseEnter = () => {
       if (!isPinned) {
           isHovering = true;
+          hoverAnchor = toHoverRect(container?.getBoundingClientRect());
           addGlobalCheck();
       }
   };
   
-  const onMouseLeave = () => {
-      if (!isPinned) {
-          isHovering = false;
-          removeGlobalCheck();
+  const onMouseLeave = (event?: MouseEvent) => {
+      // 固定态不收；拖拽调宽时鼠标会滑出手柄区域，也不能收（否则拖到一半面板收起）
+      if (isPinned || isResizing) return;
+      // mouseleave 属 MouseEvent，clientX/clientY 一般有值；从窗口外离开（或合成事件）常见 0/0，
+      // 无坐标可用时无法做容差判定 → 直接按「真正离开」收起，避免留下永不收起的死区。
+      const x = event?.clientX ?? 0;
+      const y = event?.clientY ?? 0;
+      if (x === 0 && y === 0) {
+          collapseHover();
+          return;
       }
+      if (isInsideHoverZone(x, y, toHoverRect(container?.getBoundingClientRect()), hoverAnchor, HOVER_BUFFER)) {
+          return;
+      }
+      collapseHover();
   };
 
   const addGlobalCheck = () => {
@@ -744,18 +773,12 @@
           removeGlobalCheck();
           return;
       }
+      // 拖拽调宽期间不判定离场（鼠标本就贴着手柄外缘移动）
+      if (isResizing) return;
       
-      const rect = container.getBoundingClientRect();
-      const buffer = 30;
-      
-      if (
-          e.clientX < rect.left - buffer ||
-          e.clientX > rect.right + buffer ||
-          e.clientY < rect.top - buffer ||
-          e.clientY > rect.bottom + buffer
-      ) {
-          isHovering = false;
-          removeGlobalCheck();
+      // 与 onMouseLeave 共用同一判定纯函数，避免两处逻辑分叉（Issue #54）
+      if (!isInsideHoverZone(e.clientX, e.clientY, toHoverRect(container.getBoundingClientRect()), hoverAnchor, HOVER_BUFFER)) {
+          collapseHover();
       }
   };
 

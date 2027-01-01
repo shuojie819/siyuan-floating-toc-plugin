@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.37] - 2027-01-02
+
+### Fixed
+- **hover 展开的两处几何错位（#54）**
+  1. **鼠标停在按钮区下方空白区时疯狂闪烁**：`mouseenter` 绑在 `.collapsed-strip`、`mouseleave` 绑在容器，两个判定基准不同；收起态（152px）与展开态（138px）容器高度不同，中间的「两态互斥带」会让鼠标触发 展开 → 变矮 → `mouseleave` → 收起 → 再 `mouseenter` 的死循环。修复：进入时快照容器矩形（`hoverAnchor`），离场判定改为纯函数 `isInsideHoverZone`（当前矩形 ∪ 锚点矩形，各自外扩 30px），`onMouseLeave` 与 `onGlobalMouseMove` 共用同一判定；补 `isResizing` 守卫（拖拽调宽期间不收起）；无坐标事件（0,0）按真正离开处理。
+  2. **hover 展开后面板水平跳位、鼠标够不到**：收起态锚容器右缘、展开态锚正文右缘，非全宽文档（正文居中留白大）时两锚点相差上百像素，展开瞬间面板左跳脱离鼠标。修复：hover 展开改为与收起态停靠位对齐（右停靠 `dockLeft` 对齐，左停靠对称）；**固定态保持原「贴正文右缘」行为不变**，避免固定后位置跳动。
+- **干净环境 `npm test` 直接失败（#57）**：`package.json` 声明了 `"test": "vitest run"`，但 `devDependencies` 与 `package-lock.json` 都没有 vitest / jsdom。现补 `vitest ^3.2.7` 与 `jsdom ^26.1.0`（vitest 3 与现有 Vite 5.4.21 共用同一份 vite；vitest 4/5 要求 vite 6+，不兼容当前 Svelte 4 工具链），重新生成 `package-lock.json`（全部 resolved 源统一为 `registry.npmjs.org`），并补 `engines.node`（`^18.0.0 || ^20.0.0 || >=22.0.0`）与 `test:watch` 脚本。
+
+### Added
+- **CI（`.github/workflows/ci.yml`）**：Push / PR 到 `main` 时在 Node 18 / 20 / 22 三档矩阵上执行 `npm ci` → `npm test` → `npm run build`。
+
+### Changed
+- 顺带用 `npm audit fix`（同主版本范围）修掉 8 条 high 级开发依赖公告（21 → 13；剩余 13 条为只能随主版本升级修复的 devDependencies 项，不进 `dist/`、不随插件分发）。
+
+### Tests
+- **测试：296 passed / 28 files，0 failed**（上一版 267 / 26）。新增 29 例：#54 的 `hoverZone.spec.ts`（14 例）与 `tocDockAlign.spec.ts`（15 例，含正文右缘 0→1000 步长 50 的全量扫描断言）。
+- `tsc --noEmit` 仍为 15 条既有错误，本次新增 0 条。
+- 干净副本实测：`npm ci` → `npm test` → `npm run build` 通过；Node 18 / 20 / 22 三档均实跑通过；`dist/index.js` / `dist/index.css` 结论一致（zip 仅因文件 mtime 不同导致 md5 不同，解包内容 CRC 全同）。
+- `package.zip` 内含 `plugin.json` 版本 = **0.1.37**。
+
 ## [0.1.36] - 2026-12-11
 
 ### Added
