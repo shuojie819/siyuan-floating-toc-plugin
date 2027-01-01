@@ -142,9 +142,19 @@ npm install
 # 开发模式 (监听文件变化)
 npm run dev
 
+# 单元测试 (vitest + jsdom，一次性运行)
+npm test
+
+# 单元测试 (watch 模式，开发时用)
+npm run test:watch
+
 # 构建插件
 npm run build
 ```
+
+> **环境要求**：Node.js `^18.0.0 || ^20.0.0 || >=22.0.0`（已在 `package.json` 的 `engines` 声明）。
+> 测试运行所需的 `vitest` 与 `jsdom` 已写入 `devDependencies`，`npm install` 后即可直接 `npm test`，无需全局安装或额外 `--no-save` 安装。
+> 包管理器可用 `npm`（仓库提供 `package-lock.json`）或 `pnpm`。
 
 ## 📄 License
 

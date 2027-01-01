@@ -431,7 +431,15 @@ export interface TocPositionParams {
 /**
  * 计算悬浮大纲的 left 与是否需要给正文加内边距。
  * 由 FloatingToc.svelte 的 calculateTocPosition 原样抽出（逻辑不变），仅把闭包依赖与常量参数化，
- * 以便单测覆盖 #36 的层级/位置相关改动。默认 edgeMargin=14 / resizeHandleOffset=6 时结果与历史完全一致。
+ * 以便单测覆盖 #36 的层级/位置相关改动。
+ *
+ * Issue #54：hover 展开时不允许「为了贴正文右缘而向左跳离停靠位」。
+ * 收起态的锚点是「容器右缘」（left = rect.right - miniTocWidth - edgeMargin，右缘 = rect.right - edgeMargin），
+ * 展开态却锚「正文右缘」（wRect.right），非全宽文档下两者相差上百像素 → 展开瞬间面板左跳、
+ * 鼠标脱离面板 → 立刻收起 → 再次进入，形成闪烁。修复：hover 展开的 left 取「停靠位」与「贴正文位」中
+ * 更靠右者（再受 maxLeft 收敛），固定态（isPinned）维持历史行为「贴正文右缘」。
+ *
+ * 顺带保证 left 的合法区间：left ∈ [rect.left, maxLeft]（右停靠）/ [minLeft, rect.right - effectiveTocWidth]（左停靠）。
  */
 export function calculateTocPosition(params: TocPositionParams): { left: number; paddingNeeded: boolean } {
     const {
@@ -447,14 +455,29 @@ export function calculateTocPosition(params: TocPositionParams): { left: number;
             const naturalTextLeft = wRect.left - (currentPaddingLeft / 2);
             const idealLeft = naturalTextLeft - effectiveTocWidth;
             const minLeft = rect.left + resizeHandleOffset;
-            const left = Math.max(minLeft, idealLeft);
+            // 与收起态左缘对齐的停靠位（收起态 left = rect.left + edgeMargin），Issue #54
+            const dockLeft = rect.left + edgeMargin;
+            const maxLeft = rect.right - effectiveTocWidth;
+            const rawLeft = isPinned
+                ? Math.max(minLeft, idealLeft)
+                : Math.min(dockLeft, Math.max(minLeft, idealLeft));
+            // 不溢出容器右缘（minLeft > maxLeft 的极端窄容器下仍以 maxLeft 优先，与右停靠对称）
+            const left = Math.min(maxLeft, rawLeft);
             const paddingNeeded = isPinned || (left + effectiveTocWidth > naturalTextLeft - 42);
             return { left, paddingNeeded };
         } else {
             const naturalTextRight = wRect.right + (currentPaddingRight / 2);
             const idealLeft = naturalTextRight;
             const maxLeft = rect.right - effectiveTocWidth - resizeHandleOffset;
-            const left = Math.min(maxLeft, idealLeft);
+            // 与收起态右缘对齐的停靠位：收起态右缘 = rect.right - edgeMargin，
+            // 故展开态 left = rect.right - edgeMargin - effectiveTocWidth，Issue #54
+            const dockLeft = rect.right - edgeMargin - effectiveTocWidth;
+            const rawLeft = isPinned
+                ? idealLeft
+                : Math.max(idealLeft, dockLeft);
+            const left = Math.min(maxLeft, Math.max(rect.left, rawLeft));
+            // paddingNeeded 语义不变：只有大纲压到正文右缘左侧（遮挡正文）时才需要给正文让位；
+            // hover 展开停在 dock 位时 left 往往 > naturalTextRight → 不会误加 padding。
             const paddingNeeded = left < naturalTextRight;
             return { left, paddingNeeded };
         }
@@ -468,6 +491,71 @@ export function calculateTocPosition(params: TocPositionParams): { left: number;
             };
         }
     }
+}
+
+/**
+ * hover 展开的「离开判定」容差（px）。
+ * 鼠标落在面板矩形（或进入瞬间的面板快照）向外扩该距离的区域内，仍视为「未离开面板」。
+ */
+export const HOVER_BUFFER = 30;
+
+/** hover 判定用的轴对齐矩形（只取四条边，避免持有活的 DOMRect 引用）。 */
+export interface HoverRect {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
+/**
+ * 把 DOMRect / 任意矩形压成只含四边的不可变快照。
+ * 用途：mouseenter 时记录面板矩形（此后展开/收起会改变尺寸与位置，必须留快照），
+ * 以及让单测无需依赖 jsdom 的 getBoundingClientRect 就能构造矩形。
+ * @param rect 含 left/top/right/bottom 的矩形对象，可为空
+ * @returns 四边快照；输入为空时返回 null
+ */
+export function toHoverRect(
+    rect: { left: number; top: number; right: number; bottom: number } | null | undefined
+): HoverRect | null {
+    if (!rect) return null;
+    return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+}
+
+/**
+ * 判断鼠标坐标是否仍在「hover 区」内（Issue #54：收起/展开两态矩形不一致导致的闪烁死循环）。
+ *
+ * 语义：`current`（当前面板矩形）与 `anchor`（mouseenter 瞬间的面板矩形快照）**各自**向外扩
+ * `buffer` 后取并集；点落在并集内 → 返回 true（视为仍在面板上，忽略这次 mouseleave / mousemove 越界）。
+ *
+ * 为什么必须带上 anchor：收起态与展开态的矩形并不重合（收起态工具栏 4 行竖排 + `.collapsed-strip`
+ * 有 60px 透明 padding-top，展开态工具栏 1 行横排，容器高度 152 → 138），两态之间存在「互斥带」。
+ * 鼠标落在带内时：收起→展开使矩形变矮 → 只看当前矩形会判成「已离开」→ 收起 → 矩形恢复 → 再次进入
+ * → 无限循环。anchor 把「鼠标当初确实在面板内」钉住，于是带内的离场判定被忽略，循环被打断。
+ *
+ * 该判定域是**有界**的（anchor 与 current 都是有限矩形，只外扩一个 buffer），因此不会出现「永不收起」：
+ * 鼠标离开两者 + buffer 后必然收起。
+ *
+ * @param x 鼠标 clientX
+ * @param y 鼠标 clientY
+ * @param current 当前容器矩形快照（可为 null）
+ * @param anchor mouseenter 瞬间的容器矩形快照（可为 null）
+ * @param buffer 容差像素，默认 HOVER_BUFFER（30）
+ * @returns 是否仍在 hover 区内（true = 不要收起）
+ */
+export function isInsideHoverZone(
+    x: number,
+    y: number,
+    current: HoverRect | null,
+    anchor: HoverRect | null = null,
+    buffer: number = HOVER_BUFFER
+): boolean {
+    const hit = (r: HoverRect | null): boolean => !!r && (
+        x >= r.left - buffer &&
+        x <= r.right + buffer &&
+        y >= r.top - buffer &&
+        y <= r.bottom + buffer
+    );
+    return hit(current) || hit(anchor);
 }
 
 export function shouldShowToc(protyleElement: HTMLElement): boolean {
